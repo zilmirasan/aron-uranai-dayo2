@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <title>アロン占い</title>
+  <style>
+    body {
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: #111;
+      color: #fff;
+      text-align: center;
+      padding: 20px;
+    }
+    .game-container {
+      position: relative;
+      max-width: 700px;
+      margin: 0 auto;
+      border: 2px solid #555;
+      border-radius: 12px;
+      padding: 20px;
+      background: #222;
+      box-shadow: 0 0 20px rgba(0, 0, 0, 0.6);
+      overflow: hidden;
+    }
+    h1 { margin-top: 0; font-size: 28px; }
+    .info { margin-top: 10px; line-height: 1.6; font-size: 14px; }
+    .stage-type { margin-top: 4px; font-size: 13px; opacity: 0.9; }
+    .crystal-grid { display: grid; gap: 10px; margin-top: 20px; }
+    .crystal-grid.normal { grid-template-columns: repeat(4, 1fr); }
+    .crystal-grid.bonus { grid-template-columns: repeat(4, 1fr); }
+    .crystal { border: none; background: transparent; cursor: pointer; padding: 0; }
+    .crystal img { width: 100%; max-width: 100px; border-radius: 8px; }
+    .reset-btn { margin-top: 16px; padding: 8px 16px; border-radius: 8px; border: none; cursor: pointer; }
+    .reset-btn:hover { opacity: 0.8; }
+    .message { margin-top: 10px; min-height: 1.5em; font-size: 14px; }
+    .disabled { opacity: 0.4; pointer-events: none; }
+    .toshiba {
+      position: absolute;
+      width: 80px;
+      height: auto;
+      pointer-events: none;
+      transition: all 0.8s ease;
+      z-index: 5;
+    }
+    .audio-controls { margin-top: 16px; font-size: 13px; }
+    /* オーバーレイ共通 */
+    .overlay {
+      position: absolute;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.78);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 10;
+    }
+    .dialog {
+      background: #333;
+      border-radius: 12px;
+      padding: 20px;
+      max-width: 420px;
+      width: 90%;
+      box-shadow: 0 0 20px rgba(0, 0, 0, 0.8);
+    }
+    .dialog h2 { margin: 0 0 10px; font-size: 20px; }
+    .dialog p { margin: 6px 0; font-size: 14px; line-height: 1.6; }
+    .dialog button {
+      margin: 8px;
+      padding: 8px 18px;
+      border-radius: 8px;
+      border: none;
+      cursor: pointer;
+      font-size: 14px;
+    }
+    .dialog button:hover { opacity: 0.85; }
+  </style>
+</head>
+<body>
+  <div class="game-container" id="gameContainer">
+    <h1>アロン占い</h1>
+    <div class="info">
+      <div>ステージ: <span id="stage">1</span></div>
+      <div>残りチケット: <span id="tickets">500</span>枚</div>
+      <div>次のタップ消費: <span id="cost">1</span>枚</div>
+      <div class="stage-type" id="stageType"></div>
+    </div>
+
+    <div class="crystal-grid normal" id="grid"></div>
+    <button id="resetBtn" class="reset-btn">ステージをリセット（6枚消費）</button>
+    <div class="message" id="message"></div>
+
+    <div class="audio-controls">
+      <button id="bgmToggle">🎵 BGM再生 / 停止</button>
+    </div>
+
+    <audio id="bgm" src="bgm.mp3" loop></audio>
+
+    <!-- クイズ用オーバーレイ -->
+    <div class="overlay" id="quizOverlay">
+      <div class="dialog">
+        <h2>mex-man のクイズ</h2>
+        <p id="quizQuestion"></p>
+        <div id="quizOptions"></div>
+      </div>
+    </div>
+
+    <!-- 結果ポップアップ -->
+    <div class="overlay" id="resultOverlay">
+      <div class="dialog">
+        <h2 id="resultTitle"></h2>
+        <p id="resultDetail"></p>
+        <button id="resultOk">OK</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    /************** クイズリスト **************/
+    const quizData = [
+      { question: "としばの前世は？", options: ["じゃがいも", "かにかま"], answer: 0 },
+      { question: "アロンさんの年齢は？", options: ["32歳", "33歳"], answer: 0 },
+      { question: "アロンさんはどっち派？", options: ["風来坊", "世界の山ちゃん"], answer: 0 },
+      { question: "アロンの得意料理は？", options: ["脇おにぎり", "パスタ"], answer: 0 },
+      { question: "アロンの好きな領主は？", options: ["まーしー", "じるみら"], answer: 1 },
+      { question: "絶対食べたくないのは？", options: ["カレー味のティッシュ", "ティッシュ味のカレー"], answer: 1 },
+      { question: "一生どっちかしか飲めないなら？", options: ["ぬるいコーラ", "炭酸抜けたコーラ"], answer: 1 },
+      { question: "タイでは頭をなでてはいけない理由は？", options: ["髪型が崩れるから", "頭は“神聖な場所”だから"], answer: 1 },
+      { question: "タイ人の誕生日に本人がごちそうするのはなぜ？", options: ["来てくれたお礼", "“もらう日”より“与える日”と考えるから（功徳を積む文化）"], answer: 1 },
+      { question: "タイ式あいさつの方法？", options: ["手を合わせる「ワイ」と言われる合掌をします", "ハグ"], answer: 0 },
+      { question: "タイを代表する動物と言えば？", options: ["トラ", "ゾウ（タイ語で「チャーン」）"], answer: 1 },
+      { question: "タイでは曜日ごとに色や仏像が決まっています。火曜日は何色？", options: ["赤色", "ピンク色"], answer: 1 }
+    ];
+
+    const NORMAL_CRYSTALS=12, BONUS_CRYSTALS=8;
+    const BONUS_STAGES=[5,10,20,30,40,50,60,70,80,90,100];
+    const BONUS_REWARDS=[50,80,100,200,300,400,500,1000];
+    const costSteps=[1,2,4,8,16];
+
+    let tickets=500, stage=1, tapIndex=0, treasureIndex=null, mexIndex=null;
+    let currentStageType="normal", bonusTapped=false;
+    let toshibaImg=null, toshibaIntervalId=null;
+
+    const grid=document.getElementById("grid");
+    const messageDiv=document.getElementById("message");
+    const ticketsSpan=document.getElementById("tickets");
+    const stageSpan=document.getElementById("stage");
+    const costSpan=document.getElementById("cost");
+    const stageTypeSpan=document.getElementById("stageType");
+    const gameContainer=document.getElementById("gameContainer");
+    const bgm=document.getElementById("bgm");
+    const bgmToggle=document.getElementById("bgmToggle");
+
+    const quizOverlay=document.getElementById("quizOverlay");
+    const quizQuestion=document.getElementById("quizQuestion");
+    const quizOptions=document.getElementById("quizOptions");
+    const resultOverlay=document.getElementById("resultOverlay");
+    const resultTitle=document.getElementById("resultTitle");
+    const resultDetail=document.getElementById("resultDetail");
+    const resultOk=document.getElementById("resultOk");
+
+    bgmToggle.onclick=()=> bgm.paused?bgm.play():bgm.pause();
+
+    function isBonusStage(n){return BONUS_STAGES.includes(n);}
+    function getCurrentCost(){return tapIndex<costSteps.length?costSteps[tapIndex]:16;}
+    function shuffle(a){return a.sort(()=>Math.random()-0.5);}
+    function setAllDisabled(d){grid.querySelectorAll("button").forEach(b=>b.classList.toggle("disabled",d));}
+    function updateInfo(){
+      ticketsSpan.textContent=tickets;
+      stageSpan.textContent=stage;
+      costSpan.textContent=currentStageType==="bonus"?"0":getCurrentCost();
+      stageTypeSpan.textContent=currentStageType==="bonus"?"🎁 としばの占い屋":"通常ステージ";
+    }
+
+    function startToshiba(){
+      if(toshibaImg)return;
+      toshibaImg=document.createElement("img");
+      toshibaImg.src="toshiba.png"; toshibaImg.className="toshiba";
+      gameContainer.appendChild(toshibaImg);
+      const move=()=>{
+        const r=gameContainer.getBoundingClientRect();
+        toshibaImg.style.left=Math.random()*(r.width-80)+"px";
+        toshibaImg.style.top=Math.random()*(r.height-80)+"px";
+      };
+      move(); toshibaIntervalId=setInterval(move,800);
+    }
+    function stopToshiba(){
+      if(toshibaIntervalId)clearInterval(toshibaIntervalId);
+      if(toshibaImg)toshibaImg.remove();
+      toshibaImg=null; toshibaIntervalId=null;
+    }
+
+    function startStage(){
+      if(tickets<=0){messageDiv.textContent="チケットがなくなりました。";setAllDisabled(true);stopToshiba();return;}
+      isBonusStage(stage)?startBonus():startNormal();
+    }
+
+    function createGrid(n){
+      grid.innerHTML="";
+      for(let i=0;i<n;i++){
+        const b=document.createElement("button");
+        b.className="crystal";
+        const img=document.createElement("img");
+        img.src="crystal.png"; b.appendChild(img);
+        b.dataset.index=i; b.onclick=onCrystalClick;
+        grid.appendChild(b);
+      }
+    }
+
+    function startNormal(){
+      currentStageType="normal"; stopToshiba();
+      tapIndex=0; treasureIndex=Math.floor(Math.random()*NORMAL_CRYSTALS);
+      mexIndex=(stage>=11)?Math.floor(Math.random()*NORMAL_CRYSTALS):null;
+      if(mexIndex===treasureIndex)mexIndex=null;
+      grid.className="crystal-grid normal";
+      createGrid(NORMAL_CRYSTALS); updateInfo();
+      messageDiv.textContent="水晶をタップして宝物を探そう！";
+    }
+
+    function startBonus(){
+      currentStageType="bonus"; tapIndex=0; bonusTapped=false;
+      grid.className="crystal-grid bonus";
+      createGrid(BONUS_CRYSTALS);
+      shuffle(BONUS_REWARDS).forEach((r,i)=>grid.children[i].dataset.reward=r);
+      messageDiv.textContent="🎁 としばの占い屋：1つだけ選ぼう！";
+      startToshiba(); updateInfo();
+    }
+
+    function onCrystalClick(e){
+      const b=e.currentTarget, idx=+b.dataset.index, img=b.querySelector("img");
+      if(b.classList.contains("disabled"))return;
+      if(currentStageType==="bonus")return handleBonus(b);
+      const cost=getCurrentCost();
+      if(tickets<cost){messageDiv.textContent="チケット不足！";return;}
+      tickets-=cost; tapIndex++; updateInfo();
+
+      if(mexIndex!==null&&idx===mexIndex){
+        img.src="mex-man.png"; b.classList.add("disabled"); showQuiz(); return;
+      }
+      if(idx===treasureIndex){
+        img.src="waki-onigiri.png"; messageDiv.textContent="大当たり！次へ！";
+        setAllDisabled(true); setTimeout(()=>{stage++; startStage();},1000);
+      }else{
+        img.src="aron-alpha.png"; messageDiv.textContent="ハズレ…"; b.classList.add("disabled");
+      }
+    }
+
+    function handleBonus(b){
+      if(bonusTapped){messageDiv.textContent="1回だけ選べます。";return;}
+      bonusTapped=true; const reward=+b.dataset.reward||0;
+      tickets+=reward; updateInfo();
+      b.querySelector("img").src="toshiba-ticket.png";
+      setAllDisabled(true); stopToshiba();
+      showResult("🎁 としばの占い屋", `チケット ${reward}枚獲得！（現在：${tickets}枚）`);
+      setTimeout(()=>{stage++; startStage();},1500);
+    }
+
+    /* スマホ対応クイズUI */
+    function showQuiz(){
+      const q=quizData[Math.floor(Math.random()*quizData.length)];
+      quizQuestion.textContent=q.question;
+      quizOptions.innerHTML="";
+      q.options.forEach((opt,i)=>{
+        const btn=document.createElement("button");
+        btn.textContent=(i+1)+". "+opt;
+        btn.onclick=()=>handleQuizAnswer(q,i);
+        quizOptions.appendChild(btn);
+      });
+      quizOverlay.style.display="flex";
+    }
+
+    function handleQuizAnswer(q,choice){
+      quizOverlay.style.display="none";
+      const correct=(choice===q.answer);
+      const delta=correct?50:-50;
+      tickets+=delta; updateInfo();
+      showResult(correct?"✅ 正解！":"❌ 不正解", `チケット変動：${delta>0?"+":""}${delta}枚（現在：${tickets}枚）`);
+    }
+
+    function showResult(title,text){
+      resultTitle.textContent=title;
+      resultDetail.textContent=text;
+      resultOverlay.style.display="flex";
+    }
+    resultOk.onclick=()=>{resultOverlay.style.display="none";};
+
+    document.getElementById("resetBtn").onclick=()=>{
+      if(tickets<6){messageDiv.textContent="チケットが足りません（6枚必要）";return;}
+      tickets-=6; messageDiv.textContent="リセットしました。"; startStage();
+    };
+
+    startStage();
+  </script>
+</body>
+</html>
